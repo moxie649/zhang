@@ -1,0 +1,89 @@
+# GitHub Actions CI/CD 配置文件
+# 用于 React 18 + TypeScript + Vite 项目的自动化构建和部署
+
+name: Deploy to Alibaba Cloud
+
+# 触发条件：当代码被推送到 main 分支时触发工作流
+on:
+  push:
+    branches:
+      - main
+
+# 定义工作流任务
+jobs:
+  # 构建和部署任务
+  build-and-deploy:
+    # 使用 Ubuntu 最新版本作为运行环境
+    runs-on: ubuntu-latest
+
+    # 步骤定义
+    steps:
+      # 步骤 1: 检出代码
+      # 使用官方 action 将仓库代码检出到工作目录
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # 步骤 2: 设置 Node.js 环境
+      # 使用官方 action 安装指定版本的 Node.js
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'  # 使用 Node.js 20 LTS 版本
+          cache: 'npm'        # 启用 npm 缓存，加速后续构建
+
+      # 步骤 3: 安装项目依赖
+      # 使用 npm ci 进行清洁安装（比 npm install 更快且确定性更强）
+      - name: Install dependencies
+        run: npm ci
+
+      # 步骤 4: 构建项目
+      # 执行 build 脚本，生成生产环境静态文件到 dist/ 目录
+      - name: Build project
+        run: npm run build
+
+      # 步骤 5: 部署到阿里云服务器
+      # 使用 SCP 将构建产物上传到服务器
+      - name: Deploy to server via SCP
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          # 服务器 IP 地址
+          host: ${{ secrets.HOST }}
+          # SSH 用户名
+          username: ${{ secrets.USERNAME }}
+          # SSH 私钥（需要在 GitHub Secrets 中配置）
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          # SSH 端口，默认为 22
+          port: ${{ secrets.PORT || '22' }}
+          # 本地源目录：构建产物所在的 dist 目录
+          source: 'dist/'
+          # 服务器目标目录
+          target: '/var/www/react-app'
+          # 是否清空目标目录后再上传（避免旧文件残留）
+          rm: true
+          # 是否保留目录结构（true 表示 dist/ 目录本身也会上传到目标路径）
+          strip_components: 1
+
+      # 步骤 6: 重启 Nginx 服务（可选）
+      # 如果使用了 Nginx 作为反向代理，部署后可能需要重启
+      - name: Restart Nginx
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.PORT || '22' }}
+          # 在服务器上执行的命令
+          script: |
+            echo "Deployment completed at $(date)"
+            # 检查 Nginx 配置是否正确
+            nginx -t
+            # 重启 Nginx 服务以应用新文件
+            systemctl restart nginx
+            echo "Nginx restarted successfully"
+
+      # 步骤 7: 部署通知（可选）
+      # 部署完成后输出成功信息
+      - name: Deployment notification
+        run: |
+          echo "✅ Deployment completed successfully!"
+          echo "🌐 Website should be available at your configured domain"
